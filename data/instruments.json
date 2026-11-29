@@ -1,0 +1,26 @@
+[
+  {
+    "id": "piano",
+    "name": "Piano",
+    "samples": {},
+    "color": "#4da6ff"
+  },
+  {
+    "id": "flute",
+    "name": "Flute",
+    "samples": {},
+    "color": "#38d9a9"
+  },
+  {
+    "id": "sitar",
+    "name": "Sitar",
+    "samples": {},
+    "color": "#ffa94d"
+  },
+  {
+    "id": "bell",
+    "name": "Bell",
+    "samples": {},
+    "color": "#e599f7"
+  }
+]

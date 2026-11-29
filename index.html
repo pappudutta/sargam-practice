@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sargam Bouncing Ball</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1>Sargam Bouncing Ball</h1>
+      <span class="badge">Stage 9 · Offline Video &amp; 9:16</span>
+    </header>
+
+    <!-- Style switcher + aspect ratio (9:16 vertical first) -->
+    <section class="top-bar">
+      <div class="style-switcher" id="styleSwitcher" role="radiogroup" aria-label="Animation style"></div>
+      <div class="aspect-switcher" id="aspectSwitcher" role="radiogroup" aria-label="Video aspect ratio">
+        <button type="button" class="aspect-btn active" data-aspect="9:16" role="radio" aria-checked="true">9:16</button>
+        <button type="button" class="aspect-btn" data-aspect="16:9" role="radio" aria-checked="false">16:9</button>
+      </div>
+    </section>
+
+    <!-- Canvas stage + live readout driven by audioContext.currentTime -->
+    <section class="stage-panel" aria-live="polite">
+      <canvas id="stageCanvas" class="stage-canvas vertical"></canvas>
+      <div class="now-playing">
+        <span class="active-note" id="activeNote">—</span>
+        <span class="active-meta" id="activeMeta">Press Play to start scrolling</span>
+      </div>
+      <div class="progress-track" aria-label="Playback progress">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </section>
+
+    <!-- Raga pattern generator -->
+    <section class="generator-card">
+      <div class="section-row">
+        <label>Raga Generator</label>
+        <span class="summary" id="ragaHint">Original patterns from aaroh/avroh</span>
+      </div>
+      <div class="generator-row">
+        <select id="ragaSelect" aria-label="Raga"></select>
+        <select id="patternSelect" aria-label="Pattern type">
+          <option value="aaroh_avroh">Aaroh / Avroh</option>
+          <option value="alankar">Alankar</option>
+          <option value="taan">Fast Taan</option>
+          <option value="phrase">Raga Phrase</option>
+        </select>
+        <button type="button" class="btn-compact" id="generateBtn">Generate</button>
+      </div>
+    </section>
+
+    <!-- Sargam editor -->
+    <section class="editor-section">
+      <div class="section-row">
+        <label for="sargamInput">Sargam Notes</label>
+        <span class="summary" id="queueSummary">0 notes</span>
+      </div>
+      <textarea
+        id="sargamInput"
+        rows="7"
+        spellcheck="false"
+        placeholder="Sa=C4&#10;tempo=100&#10;Sa Re Ga Ma Pa Dha Ni Sa'"
+      ></textarea>
+      <div class="error-box" id="errorBox" hidden></div>
+    </section>
+
+    <!-- Sa, Tempo, Bounce Arc, Long Notes controls -->
+    <section class="controls-grid">
+      <div class="control-card">
+        <label for="saSelect">Sa Pitch</label>
+        <select id="saSelect">
+          <option value="C3">C3</option>
+          <option value="C#3">C#3</option>
+          <option value="D3">D3</option>
+          <option value="Eb3">Eb3</option>
+          <option value="E3">E3</option>
+          <option value="F3">F3</option>
+          <option value="F#3">F#3</option>
+          <option value="G3">G3</option>
+          <option value="Ab3">Ab3</option>
+          <option value="A3">A3</option>
+          <option value="Bb3">Bb3</option>
+          <option value="B3">B3</option>
+          <option value="C4" selected>C4</option>
+          <option value="C#4">C#4</option>
+          <option value="D4">D4</option>
+          <option value="Eb4">Eb4</option>
+          <option value="E4">E4</option>
+          <option value="F4">F4</option>
+          <option value="F#4">F#4</option>
+          <option value="G4">G4</option>
+          <option value="Ab4">Ab4</option>
+          <option value="A4">A4</option>
+          <option value="Bb4">Bb4</option>
+          <option value="B4">B4</option>
+        </select>
+      </div>
+
+      <div class="control-card">
+        <div class="section-row">
+          <label for="tempoSlider">Tempo</label>
+          <span class="tempo-value" id="tempoValue">100 BPM</span>
+        </div>
+        <input type="range" id="tempoSlider" min="40" max="240" step="1" value="100" />
+      </div>
+
+      <div class="control-card">
+        <div class="section-row">
+          <label for="gravitySlider">Bounce Arc</label>
+          <span class="tempo-value" id="gravityValue">1.0x</span>
+        </div>
+        <input type="range" id="gravitySlider" min="0.5" max="1.8" step="0.1" value="1.0" />
+      </div>
+
+      <div class="control-card">
+        <label for="holdModeSelect">Long Notes</label>
+        <select id="holdModeSelect">
+          <option value="bounce" selected>Bounce on hold</option>
+          <option value="rest">Rest on hold</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Instrument chips -->
+    <section class="instrument-section">
+      <div class="section-row">
+        <label>Instrument</label>
+      </div>
+      <div class="instrument-chips" id="instrumentChips" role="radiogroup" aria-label="Instrument"></div>
+    </section>
+
+    <!-- Transport & Export buttons -->
+    <section class="actions actions-3">
+      <button type="button" class="btn btn-primary" id="playBtn">Play</button>
+      <button type="button" class="btn btn-secondary" id="stopBtn" disabled>Stop</button>
+      <button type="button" class="btn btn-export" id="exportBtn">Export Video</button>
+    </section>
+
+    <!-- Offline render progress & download -->
+    <section class="export-card" id="exportBox" hidden>
+      <div class="section-row">
+        <span class="summary" id="exportStatusText">Preparing render...</span>
+        <div class="export-controls">
+          <a class="btn-compact" id="downloadVideoLink" hidden>Download .webm</a>
+          <button type="button" class="btn-compact btn-ghost" id="cancelExportBtn">Cancel</button>
+        </div>
+      </div>
+      <div class="progress-track" aria-label="Export progress">
+        <div class="progress-fill" id="exportProgressFill"></div>
+      </div>
+    </section>
+
+    <!-- Saved songs (localStorage + JSON export/import) -->
+    <section class="library-card">
+      <div class="section-row">
+        <label for="songTitleInput">Song Library</label>
+        <span class="summary" id="libraryStatus">Saved locally</span>
+      </div>
+      <div class="library-row">
+        <input type="text" id="songTitleInput" placeholder="Song title..." />
+        <button type="button" class="btn-compact" id="saveSongBtn">Save</button>
+      </div>
+      <div class="library-row">
+        <select id="savedSongsSelect" aria-label="Saved songs">
+          <option value="">Load saved song...</option>
+        </select>
+        <button type="button" class="btn-compact btn-ghost" id="exportSongBtn">Export</button>
+        <button type="button" class="btn-compact btn-ghost" id="importSongBtn">Import</button>
+        <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "notes": [
+    { "token": "Sa", "name": "Sa", "semitones": 0 },
+    { "token": "re", "name": "Komal Re", "semitones": 1 },
+    { "token": "Re", "name": "Shuddha Re", "semitones": 2 },
+    { "token": "ga", "name": "Komal Ga", "semitones": 3 },
+    { "token": "Ga", "name": "Shuddha Ga", "semitones": 4 },
+    { "token": "Ma", "name": "Shuddha Ma", "semitones": 5 },
+    { "token": "Ma#", "name": "Tivra Ma", "semitones": 6 },
+    { "token": "Pa", "name": "Pa", "semitones": 7 },
+    { "token": "dha", "name": "Komal Dha", "semitones": 8 },
+    { "token": "Dha", "name": "Shuddha Dha", "semitones": 9 },
+    { "token": "ni", "name": "Komal Ni", "semitones": 10 },
+    { "token": "Ni", "name": "Shuddha Ni", "semitones": 11 }
+  ],
+  "defaults": {
+    "sa": "C4",
+    "tempo": 100
+  }
+}

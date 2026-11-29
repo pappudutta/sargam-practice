@@ -1,0 +1,62 @@
+[
+  {
+    "id": "bilawal",
+    "name": "Bilawal",
+    "aaroh": ["Sa", "Re", "Ga", "Ma", "Pa", "Dha", "Ni", "Sa'"],
+    "avroh": ["Sa'", "Ni", "Dha", "Pa", "Ma", "Ga", "Re", "Sa"]
+  },
+  {
+    "id": "yaman",
+    "name": "Yaman",
+    "aaroh": ["Ni_", "Re", "Ga", "Ma#", "Dha", "Ni", "Sa'"],
+    "avroh": ["Sa'", "Ni", "Dha", "Pa", "Ma#", "Ga", "Re", "Sa"]
+  },
+  {
+    "id": "bhupali",
+    "name": "Bhupali",
+    "aaroh": ["Sa", "Re", "Ga", "Pa", "Dha", "Sa'"],
+    "avroh": ["Sa'", "Dha", "Pa", "Ga", "Re", "Sa"]
+  },
+  {
+    "id": "bhairav",
+    "name": "Bhairav",
+    "aaroh": ["Sa", "re", "Ga", "Ma", "Pa", "dha", "Ni", "Sa'"],
+    "avroh": ["Sa'", "Ni", "dha", "Pa", "Ma", "Ga", "re", "Sa"]
+  },
+  {
+    "id": "kafi",
+    "name": "Kafi",
+    "aaroh": ["Sa", "Re", "ga", "Ma", "Pa", "Dha", "ni", "Sa'"],
+    "avroh": ["Sa'", "ni", "Dha", "Pa", "Ma", "ga", "Re", "Sa"]
+  },
+  {
+    "id": "bhairavi",
+    "name": "Bhairavi",
+    "aaroh": ["Sa", "re", "ga", "Ma", "Pa", "dha", "ni", "Sa'"],
+    "avroh": ["Sa'", "ni", "dha", "Pa", "Ma", "ga", "re", "Sa"]
+  },
+  {
+    "id": "khamaj",
+    "name": "Khamaj",
+    "aaroh": ["Sa", "Ga", "Ma", "Pa", "Dha", "Ni", "Sa'"],
+    "avroh": ["Sa'", "ni", "Dha", "Pa", "Ma", "Ga", "Re", "Sa"]
+  },
+  {
+    "id": "malkauns",
+    "name": "Malkauns",
+    "aaroh": ["Sa", "ga", "Ma", "dha", "ni", "Sa'"],
+    "avroh": ["Sa'", "ni", "dha", "Ma", "ga", "Sa"]
+  },
+  {
+    "id": "desh",
+    "name": "Desh",
+    "aaroh": ["Sa", "Re", "Ma", "Pa", "Ni", "Sa'"],
+    "avroh": ["Sa'", "ni", "Dha", "Pa", "Ma", "Ga", "Re", "Sa"]
+  },
+  {
+    "id": "durga",
+    "name": "Durga",
+    "aaroh": ["Sa", "Re", "Ma", "Pa", "Dha", "Sa'"],
+    "avroh": ["Sa'", "Dha", "Pa", "Ma", "Re", "Sa"]
+  }
+]
