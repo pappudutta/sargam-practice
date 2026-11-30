@@ -47,13 +47,7 @@ const STOP_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rec
 const STORAGE_KEY = "sargam_ball_songs_v1";
 const DRAFT_STORAGE_KEY = "sargam_ball_draft_v1";
 
-const PREVIOUS_DEFAULT_PATTERN = [
-  "Sa=C4",
-  "tempo=100",
-  "Sa Re Ga Ma Pa Dha Ni Sa'",
-  "Sa' Ni Dha Pa Ma Ga Re Sa",
-  "Ga Ga Re:0.5 Sa:0.5 - Pa:2",
-].join("\n");
+const DEFAULT_SONG_ID = "builtin_happy_birthday";
 
 const DEFAULT_PATTERN = [
   "Sa=C4",
@@ -63,6 +57,22 @@ const DEFAULT_PATTERN = [
   "Pa:0.75 Pa:0.25 Pa' Ga' Sa' Ni Dha:2",
   "Ma':0.75 Ma':0.25 Ga' Sa' Re' Sa':2",
 ].join("\n");
+
+const DEFAULT_SONG_RECORD = {
+  id: DEFAULT_SONG_ID,
+  title: "Happy Birthday (Default)",
+  text: DEFAULT_PATTERN,
+  settings: {
+    sa: "C4",
+    tempo: 115,
+    instrument: "piano",
+    style: "bouncingBall",
+    aspect: "9:16",
+    gravity: 1.0,
+    holdMode: "slide",
+  },
+  isBuiltin: true,
+};
 
 const DEFAULT_INSTRUMENTS = [
   { id: "piano", name: "Piano", samples: {}, color: "#4da6ff" },
@@ -569,18 +579,24 @@ function writeSavedSongs(songs) {
 function renderSavedSongsSelect() {
   const songs = readSavedSongs();
   const prevValue = savedSongsSelect.value;
-  savedSongsSelect.innerHTML = `<option value="">Load saved notes (${songs.length})...</option>`;
+  savedSongsSelect.innerHTML = `<option value="">Load saved notes (${songs.length + 1})...</option>`;
+
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = DEFAULT_SONG_ID;
+  defaultOpt.textContent = DEFAULT_SONG_RECORD.title;
+  savedSongsSelect.appendChild(defaultOpt);
+
   for (const song of songs) {
     const opt = document.createElement("option");
     opt.value = song.id;
     opt.textContent = song.title;
     savedSongsSelect.appendChild(opt);
   }
-  if (songs.some((s) => s.id === prevValue)) {
+  if (prevValue === DEFAULT_SONG_ID || songs.some((s) => String(s.id) === prevValue)) {
     savedSongsSelect.value = prevValue;
   }
   if (deleteSongBtn) {
-    deleteSongBtn.disabled = !savedSongsSelect.value;
+    deleteSongBtn.disabled = !savedSongsSelect.value || savedSongsSelect.value === DEFAULT_SONG_ID;
   }
 }
 
@@ -655,7 +671,7 @@ function applySongRecord(song) {
 
   isApplyingRecord = true;
   try {
-    songTitleInput.value = song.title || "";
+    songTitleInput.value = song.isBuiltin ? "" : (song.title || "");
     const settings = song.settings || {};
     if (settings.sa && [...saSelect.options].some((o) => o.value === settings.sa)) {
       saSelect.value = settings.sa;
@@ -720,7 +736,7 @@ function handleSaveSong() {
 
 function handleDeleteSong() {
   const selectedId = savedSongsSelect.value;
-  if (!selectedId) return;
+  if (!selectedId || selectedId === DEFAULT_SONG_ID) return;
   const songs = readSavedSongs();
   const target = songs.find((s) => s.id === selectedId);
   const remaining = songs.filter((s) => s.id !== selectedId);
@@ -774,14 +790,11 @@ async function init() {
   renderInstrumentChips();
   renderSavedSongsSelect();
 
-  const savedDraft = loadDraft();
-  if (savedDraft && savedDraft.text.trim() !== PREVIOUS_DEFAULT_PATTERN.trim()) {
-    applySongRecord(savedDraft);
-    libraryStatus.textContent = "Restored last notes";
-  } else {
-    sargamInput.value = DEFAULT_PATTERN;
-    reparse();
-  }
+  // Always load Happy Birthday automatically on page load / refresh
+  applySongRecord(DEFAULT_SONG_RECORD);
+  savedSongsSelect.value = DEFAULT_SONG_ID;
+  if (deleteSongBtn) deleteSongBtn.disabled = true;
+  libraryStatus.textContent = "Default: Happy Birthday";
 
   sargamInput.addEventListener("input", () => {
     lastGeneratedTitle = "";
@@ -849,8 +862,15 @@ async function init() {
   saveSongBtn.addEventListener("click", handleSaveSong);
   deleteSongBtn.addEventListener("click", handleDeleteSong);
   savedSongsSelect.addEventListener("change", () => {
+    const selectedId = savedSongsSelect.value;
+    if (selectedId === DEFAULT_SONG_ID) {
+      if (deleteSongBtn) deleteSongBtn.disabled = true;
+      applySongRecord(DEFAULT_SONG_RECORD);
+      libraryStatus.textContent = `Loaded "${DEFAULT_SONG_RECORD.title}"`;
+      return;
+    }
     const songs = readSavedSongs();
-    const match = songs.find((s) => String(s.id) === savedSongsSelect.value);
+    const match = songs.find((s) => String(s.id) === selectedId);
     if (deleteSongBtn) deleteSongBtn.disabled = !match;
     if (match) {
       applySongRecord(match);
