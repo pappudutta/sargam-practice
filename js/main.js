@@ -47,12 +47,21 @@ const STOP_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rec
 const STORAGE_KEY = "sargam_ball_songs_v1";
 const DRAFT_STORAGE_KEY = "sargam_ball_draft_v1";
 
-const DEFAULT_PATTERN = [
+const PREVIOUS_DEFAULT_PATTERN = [
   "Sa=C4",
   "tempo=100",
   "Sa Re Ga Ma Pa Dha Ni Sa'",
   "Sa' Ni Dha Pa Ma Ga Re Sa",
   "Ga Ga Re:0.5 Sa:0.5 - Pa:2",
+].join("\n");
+
+const DEFAULT_PATTERN = [
+  "Sa=C4",
+  "tempo=115",
+  "Pa:0.75 Pa:0.25 Dha Pa Sa' Ni:2",
+  "Pa:0.75 Pa:0.25 Dha Pa Re' Sa':2",
+  "Pa:0.75 Pa:0.25 Pa' Ga' Sa' Ni Dha:2",
+  "Ma':0.75 Ma':0.25 Ga' Sa' Re' Sa':2",
 ].join("\n");
 
 const DEFAULT_INSTRUMENTS = [
@@ -766,7 +775,7 @@ async function init() {
   renderSavedSongsSelect();
 
   const savedDraft = loadDraft();
-  if (savedDraft) {
+  if (savedDraft && savedDraft.text.trim() !== PREVIOUS_DEFAULT_PATTERN.trim()) {
     applySongRecord(savedDraft);
     libraryStatus.textContent = "Restored last notes";
   } else {
