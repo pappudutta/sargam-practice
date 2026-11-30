@@ -18,10 +18,31 @@ import pianoRoll from "./animation/pianoRoll.js";
 import orbitRing from "./animation/orbitRing.js";
 
 const STYLES = [
-  { id: "bouncingBall", label: "Bouncing Ball", impl: bouncingBall },
-  { id: "pianoRoll", label: "Piano Roll", impl: pianoRoll },
-  { id: "orbitRing", label: "Orbit Ring", impl: orbitRing },
+  {
+    id: "bouncingBall",
+    label: "Ball",
+    title: "Bouncing Ball",
+    icon: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 19h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
+    impl: bouncingBall,
+  },
+  {
+    id: "pianoRoll",
+    label: "Roll",
+    title: "Piano Roll",
+    icon: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="4" height="10" rx="1.5" fill="currentColor"/><rect x="10" y="9" width="4" height="9" rx="1.5" fill="currentColor"/><rect x="16" y="5" width="4" height="11" rx="1.5" fill="currentColor"/></svg>`,
+    impl: pianoRoll,
+  },
+  {
+    id: "orbitRing",
+    label: "Orbit",
+    title: "Orbit Ring",
+    icon: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="5" r="2.5" fill="currentColor"/></svg>`,
+    impl: orbitRing,
+  },
 ];
+
+const PLAY_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>`;
+const STOP_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>`;
 
 const STORAGE_KEY = "sargam_ball_songs_v1";
 
@@ -56,9 +77,9 @@ const tempoValue = document.getElementById("tempoValue");
 const gravitySlider = document.getElementById("gravitySlider");
 const gravityValue = document.getElementById("gravityValue");
 const holdModeSelect = document.getElementById("holdModeSelect");
+const motionSummary = document.getElementById("motionSummary");
 const instrumentChipsEl = document.getElementById("instrumentChips");
 const playBtn = document.getElementById("playBtn");
-const stopBtn = document.getElementById("stopBtn");
 const exportBtn = document.getElementById("exportBtn");
 const exportBox = document.getElementById("exportBox");
 const exportStatusText = document.getElementById("exportStatusText");
@@ -150,7 +171,9 @@ function renderStyleSwitcher() {
     btn.dataset.styleId = entry.id;
     btn.setAttribute("role", "radio");
     btn.setAttribute("aria-checked", String(isActive));
-    btn.textContent = entry.label;
+    btn.setAttribute("aria-label", entry.title || entry.label);
+    btn.title = entry.title || entry.label;
+    btn.innerHTML = `${entry.icon || ""}<span>${entry.label}</span>`;
     btn.addEventListener("click", () => {
       if (currentStyle === entry.impl) return;
       currentStyle = entry.impl;
@@ -206,6 +229,13 @@ function renderInstrumentChips() {
 function applyAccentColor() {
   const activeColor = instrumentColors[activeInstrumentId] || "#4da6ff";
   document.documentElement.style.setProperty("--accent", activeColor);
+}
+
+function updateMotionSummary() {
+  if (!motionSummary) return;
+  const gText = `${Number(gravitySlider.value).toFixed(1)}x`;
+  const holdText = holdModeSelect.options[holdModeSelect.selectedIndex]?.text || holdModeSelect.value;
+  motionSummary.textContent = `${gText} · ${holdText}`;
 }
 
 function getStyleSettings() {
@@ -301,7 +331,8 @@ function reparse() {
 
   const totalSec = currentQueue.getTotalDuration().toFixed(1);
   queueSummary.textContent = `${currentQueue.length} notes · ${totalSec} s · Sa=${result.settings.sa}`;
-  playBtn.disabled = currentQueue.length === 0;
+  const isPlaying = getPlaybackState().isPlaying;
+  playBtn.disabled = currentQueue.length === 0 && !isPlaying;
   exportBtn.disabled = currentQueue.length === 0;
 
   resizeStage();
@@ -359,13 +390,21 @@ function stopVisualLoop() {
   }
 }
 
+function setPlayButtonState(playing) {
+  playBtn.classList.toggle("is-playing", playing);
+  playBtn.setAttribute("aria-pressed", String(playing));
+  playBtn.innerHTML = playing
+    ? `${STOP_ICON}<span>Stop</span>`
+    : `${PLAY_ICON}<span>Play</span>`;
+}
+
 function resetStageReadout() {
   stopVisualLoop();
   nextVisualNoteIndex = 0;
+  setPlayButtonState(false);
   playBtn.disabled = currentQueue.length === 0;
-  stopBtn.disabled = true;
   activeNoteEl.textContent = "—";
-  activeMetaEl.textContent = "Press Play to start scrolling";
+  activeMetaEl.textContent = "Press Play to start";
   progressFillEl.style.width = "0%";
   drawStage(0);
 }
@@ -375,7 +414,7 @@ async function handlePlay() {
   if (currentQueue.length === 0) return;
 
   nextVisualNoteIndex = 0;
-  stopBtn.disabled = false;
+  setPlayButtonState(true);
   await playQueue(currentQueue, {
     onComplete: resetStageReadout,
   });
@@ -387,6 +426,14 @@ async function handlePlay() {
 function handleStop() {
   stopPlayback();
   resetStageReadout();
+}
+
+function handleTogglePlay() {
+  if (getPlaybackState().isPlaying) {
+    handleStop();
+  } else {
+    handlePlay();
+  }
 }
 
 function updateAspectButtons() {
@@ -540,8 +587,12 @@ function applySongRecord(song) {
     gravityValue.textContent = `${Number(gravitySlider.value).toFixed(1)}x`;
   }
   if (settings.holdMode) {
-    holdModeSelect.value = settings.holdMode;
+    const mapped = settings.holdMode === "rest" ? "slide" : settings.holdMode === "bounce" ? "arc" : settings.holdMode;
+    if ([...holdModeSelect.options].some((o) => o.value === mapped)) {
+      holdModeSelect.value = mapped;
+    }
   }
+  updateMotionSummary();
   if (settings.instrument && instrumentColors[settings.instrument]) {
     activeInstrumentId = settings.instrument;
     renderInstrumentChips();
@@ -631,12 +682,14 @@ async function init() {
 
   gravitySlider.addEventListener("input", () => {
     gravityValue.textContent = `${Number(gravitySlider.value).toFixed(1)}x`;
+    updateMotionSummary();
     resizeStage();
     const state = getPlaybackState();
     drawStage(state.isPlaying ? state.songTime : 0);
   });
 
   holdModeSelect.addEventListener("change", () => {
+    updateMotionSummary();
     resizeStage();
     const state = getPlaybackState();
     drawStage(state.isPlaying ? state.songTime : 0);
@@ -648,8 +701,7 @@ async function init() {
     drawStage(state.isPlaying ? state.songTime : 0);
   });
 
-  playBtn.addEventListener("click", handlePlay);
-  stopBtn.addEventListener("click", handleStop);
+  playBtn.addEventListener("click", handleTogglePlay);
   exportBtn.addEventListener("click", handleExportVideo);
   cancelExportBtn.addEventListener("click", () => {
     exportAbortController?.abort();

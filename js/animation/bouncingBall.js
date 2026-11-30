@@ -22,7 +22,7 @@ let stageHeight = 280;
 let hitX = 120;
 let scrollSpeed = 175;
 let gravityScale = 1.0;
-let holdMode = "bounce";
+let holdMode = "slide";
 let instrumentColors = { piano: "#4da6ff" };
 let defaultColor = "#4da6ff";
 
@@ -78,8 +78,8 @@ function createArcSegment(tStart, yStart, tEnd, yEnd) {
   return { tStart, tEnd, yStart, yEnd, vy, g, isRest: false };
 }
 
-function createRestSegment(tStart, tEnd, y) {
-  return { tStart, tEnd, yStart: y, yEnd: y, vy: 0, g: 0, isRest: true };
+function createSlideSegment(tStart, tEnd, y) {
+  return { tStart, tEnd, yStart: y, yEnd: y, vy: 0, g: 0, isSlide: true };
 }
 
 function getTypicalDuration(noteSteps) {
@@ -89,8 +89,9 @@ function getTypicalDuration(noteSteps) {
 }
 
 /**
- * Precompute parabolic/rest segments and each step's breakTime from sorted steps.
- * Groups simultaneous multi-track notes so the ball bounces cleanly across distinct timestamps.
+ * Precompute parabolic bounce and smooth slide segments from sorted steps.
+ * A ball never bounces multiple times on the same bar: on long bars it lands once,
+ * slides smoothly along the bar surface, and launches off cleanly toward the next note.
  */
 function buildBallSegments() {
   segments = [];
@@ -100,7 +101,6 @@ function buildBallSegments() {
   const typicalBeat = getTypicalDuration(steps);
 
   for (const step of steps) {
-    // Non-anchor harmony notes stay intact during long holds, or break on hit
     step.breakTime =
       step.note.duration > typicalBeat * 1.25
         ? step.note.time + step.note.duration
@@ -128,47 +128,42 @@ function buildBallSegments() {
 
   for (let i = 0; i < anchorSteps.length; i += 1) {
     const curr = anchorSteps[i];
-    curr.breakTime = curr.note.time;
+    const barEnd = curr.note.time + curr.note.duration;
+    const isLongBar = curr.note.duration > typicalBeat * 1.25;
 
     if (i < anchorSteps.length - 1) {
       const next = anchorSteps[i + 1];
-      const gap = next.note.time - curr.note.time;
 
-      const isLongHold =
-        gap > typicalBeat * 1.45 || gap - curr.note.duration > 0.08;
+      if (holdMode === "slide" && isLongBar) {
+        const hasRestGap = next.note.time - barEnd > 0.05;
+        const launchTime = hasRestGap
+          ? Math.max(curr.note.time, barEnd - 0.06)
+          : Math.max(
+              curr.note.time,
+              next.note.time - Math.min(0.48, curr.note.duration * 0.42)
+            );
 
-      if (holdMode === "rest" && isLongHold) {
-        const hopDuration = Math.min(0.55, gap * 0.45);
-        const launchTime = Math.max(curr.note.time, next.note.time - hopDuration);
         curr.breakTime = launchTime;
-        if (launchTime > curr.note.time + 0.005) {
-          segments.push(createRestSegment(curr.note.time, launchTime, curr.y));
+        if (launchTime > curr.note.time + 0.01) {
+          segments.push(createSlideSegment(curr.note.time, launchTime, curr.y));
         }
         segments.push(createArcSegment(launchTime, curr.y, next.note.time, next.y));
-      } else if (holdMode === "bounce" && gap >= typicalBeat * 1.8) {
-        const midTime = curr.note.time + curr.note.duration * 0.5;
-        curr.breakTime = midTime;
-        segments.push(createArcSegment(curr.note.time, curr.y, midTime, curr.y));
-        segments.push(createArcSegment(midTime, curr.y, next.note.time, next.y));
       } else {
+        curr.breakTime = curr.note.time;
         segments.push(
           createArcSegment(curr.note.time, curr.y, next.note.time, next.y)
         );
       }
     } else {
-      const endTime = curr.note.time + curr.note.duration;
-      curr.breakTime = endTime;
-      if (holdMode === "bounce" && curr.note.duration >= 0.25) {
-        segments.push(createArcSegment(curr.note.time, curr.y, endTime, curr.y));
-      } else {
-        segments.push(createRestSegment(curr.note.time, endTime, curr.y));
-      }
+      // Final bar: land once and slide smoothly across its duration without extra bounces
+      curr.breakTime = barEnd;
+      segments.push(createSlideSegment(curr.note.time, barEnd, curr.y));
     }
   }
 }
 
 /**
- * Evaluate the ball's bottom Y, surface reference Y, color, and impact age at `now`.
+ * Evaluate the ball's bottom Y, surface reference Y, color, and slide state at `now`.
  */
 function evaluateBallAt(now) {
   if (anchorSteps.length === 0 || segments.length === 0) {
@@ -187,29 +182,29 @@ function evaluateBallAt(now) {
 
   const firstSeg = segments[0];
   if (now <= firstSeg.tStart) {
-    return { bottomY: firstSeg.yStart, refY: firstSeg.yStart, impactAge: 99, color };
+    return { bottomY: firstSeg.yStart, refY: firstSeg.yStart, impactAge: 99, color, isSliding: false };
   }
 
   const lastSeg = segments[segments.length - 1];
   if (now >= lastSeg.tEnd) {
-    return { bottomY: lastSeg.yEnd, refY: lastSeg.yEnd, impactAge, color };
+    return { bottomY: lastSeg.yEnd, refY: lastSeg.yEnd, impactAge, color, isSliding: false };
   }
 
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
     if (now >= seg.tStart && now <= seg.tEnd) {
-      if (seg.isRest) {
-        return { bottomY: seg.yStart, refY: seg.yStart, impactAge, color };
+      if (seg.isSlide) {
+        return { bottomY: seg.yStart, refY: seg.yStart, impactAge, color, isSliding: true };
       }
       const s = now - seg.tStart;
       const bottomY = seg.yStart + seg.vy * s - 0.5 * seg.g * s * s;
       const progress = (now - seg.tStart) / (seg.tEnd - seg.tStart);
       const refY = seg.yStart + (seg.yEnd - seg.yStart) * progress;
-      return { bottomY, refY, impactAge, color };
+      return { bottomY, refY, impactAge, color, isSliding: false };
     }
   }
 
-  return { bottomY: lastSeg.yEnd, refY: lastSeg.yEnd, impactAge, color };
+  return { bottomY: lastSeg.yEnd, refY: lastSeg.yEnd, impactAge, color, isSliding: false };
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -233,18 +228,32 @@ function drawBall(ctx, now) {
 
   const { color } = ball;
 
-  // Clock-derived motion trail
-  const trailOffsets = [0.06, 0.04, 0.02];
-  for (let i = 0; i < trailOffsets.length; i += 1) {
-    const past = evaluateBallAt(now - trailOffsets[i]);
-    if (!past) continue;
-    const pastCenterY = toScreenY(past.bottomY + BALL_RADIUS);
-    const alpha = 0.08 + i * 0.07;
-    const r = BALL_RADIUS * (0.68 + i * 0.1);
+  // Clock-derived motion trail (vertical arc trail, or horizontal glide wake while sliding)
+  if (ball.isSliding) {
+    const surfY = toScreenY(ball.bottomY);
+    const wakeGrad = ctx.createLinearGradient(hitX - 28, surfY, hitX, surfY);
+    wakeGrad.addColorStop(0, rgba(color, 0));
+    wakeGrad.addColorStop(1, rgba(mixWhite(color, 0.65), 0.78));
+    ctx.strokeStyle = wakeGrad;
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(hitX, pastCenterY, r, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(past.color, alpha);
-    ctx.fill();
+    ctx.moveTo(hitX - 28, surfY);
+    ctx.lineTo(hitX, surfY);
+    ctx.stroke();
+  } else {
+    const trailOffsets = [0.06, 0.04, 0.02];
+    for (let i = 0; i < trailOffsets.length; i += 1) {
+      const past = evaluateBallAt(now - trailOffsets[i]);
+      if (!past) continue;
+      const pastCenterY = toScreenY(past.bottomY + BALL_RADIUS);
+      const alpha = 0.08 + i * 0.07;
+      const r = BALL_RADIUS * (0.68 + i * 0.1);
+      ctx.beginPath();
+      ctx.arc(hitX, pastCenterY, r, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(past.color, alpha);
+      ctx.fill();
+    }
   }
 
   // Landing squash in the first 70ms after impact, keeping bottom pinned
@@ -312,7 +321,7 @@ export default {
     hitX = Math.round(stageWidth * 0.27);
     scrollSpeed = settings.scrollSpeed ?? 175;
     gravityScale = settings.gravity ?? 1.0;
-    holdMode = settings.holdMode ?? "bounce";
+    holdMode = settings.holdMode ?? "slide";
     instrumentColors = settings.instrumentColors || { piano: "#4da6ff" };
     defaultColor = settings.defaultColor || "#4da6ff";
 
@@ -380,35 +389,14 @@ export default {
     }
 
     const activeSet = new Set();
-    let activeStep = null;
     for (const step of steps) {
       if (step.note.time > now) break;
       if (now >= step.note.time && now < step.note.time + step.note.duration) {
         activeSet.add(step);
-        activeStep = step;
       }
     }
 
-    // 3. Fixed vertical hit line at hitX
-    const hitLineColor = activeStep ? activeStep.color : defaultColor;
-    ctx.save();
-    ctx.strokeStyle = activeStep
-      ? rgba(mixWhite(hitLineColor, 0.35), 0.78)
-      : "rgba(147, 161, 184, 0.3)";
-    ctx.lineWidth = activeStep ? 2 : 1.5;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(hitX + 0.5, 14);
-    ctx.lineTo(hitX + 0.5, stageHeight - 12);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = activeStep ? mixWhite(hitLineColor, 0.5) : "rgba(147, 161, 184, 0.7)";
-    ctx.font = "600 10px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("HIT", hitX, 12);
-
-    // 4. Scrolling steps + step break & fly-away when now passes step.breakTime
+    // 3. Scrolling steps + step break & fly-away when now passes step.breakTime
     const capOffset = 8;
     const stepHeight = 11;
 
