@@ -508,7 +508,7 @@ export async function renderVideoOffline({
   fps = 30,
   leadIn = DEFAULT_LEAD_IN_SEC,
   tailSec = 0.8,
-  title = "sargam-bouncing-ball",
+  title = "sargam-project",
   onProgress,
   signal,
 }) {

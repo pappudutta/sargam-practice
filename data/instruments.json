@@ -2,25 +2,73 @@
   {
     "id": "piano",
     "name": "Piano",
-    "samples": {},
-    "color": "#4da6ff"
+    "color": "#4da6ff",
+    "samples": {
+      "Ab2": "sounds/piano/Ab2.mp3",
+      "C3": "sounds/piano/C3.mp3",
+      "E3": "sounds/piano/E3.mp3",
+      "Ab3": "sounds/piano/Ab3.mp3",
+      "C4": "sounds/piano/C4.mp3",
+      "E4": "sounds/piano/E4.mp3",
+      "Ab4": "sounds/piano/Ab4.mp3",
+      "C5": "sounds/piano/C5.mp3",
+      "E5": "sounds/piano/E5.mp3",
+      "Ab5": "sounds/piano/Ab5.mp3",
+      "C6": "sounds/piano/C6.mp3"
+    }
   },
   {
     "id": "flute",
     "name": "Flute",
-    "samples": {},
-    "color": "#38d9a9"
+    "color": "#38d9a9",
+    "samples": {
+      "Ab2": "sounds/flute/Ab2.mp3",
+      "C3": "sounds/flute/C3.mp3",
+      "E3": "sounds/flute/E3.mp3",
+      "Ab3": "sounds/flute/Ab3.mp3",
+      "C4": "sounds/flute/C4.mp3",
+      "E4": "sounds/flute/E4.mp3",
+      "Ab4": "sounds/flute/Ab4.mp3",
+      "C5": "sounds/flute/C5.mp3",
+      "E5": "sounds/flute/E5.mp3",
+      "Ab5": "sounds/flute/Ab5.mp3",
+      "C6": "sounds/flute/C6.mp3"
+    }
   },
   {
     "id": "sitar",
     "name": "Sitar",
-    "samples": {},
-    "color": "#ffa94d"
+    "color": "#ffa94d",
+    "samples": {
+      "Ab2": "sounds/sitar/Ab2.mp3",
+      "C3": "sounds/sitar/C3.mp3",
+      "E3": "sounds/sitar/E3.mp3",
+      "Ab3": "sounds/sitar/Ab3.mp3",
+      "C4": "sounds/sitar/C4.mp3",
+      "E4": "sounds/sitar/E4.mp3",
+      "Ab4": "sounds/sitar/Ab4.mp3",
+      "C5": "sounds/sitar/C5.mp3",
+      "E5": "sounds/sitar/E5.mp3",
+      "Ab5": "sounds/sitar/Ab5.mp3",
+      "C6": "sounds/sitar/C6.mp3"
+    }
   },
   {
     "id": "bell",
     "name": "Bell",
-    "samples": {},
-    "color": "#e599f7"
+    "color": "#e599f7",
+    "samples": {
+      "Ab2": "sounds/bell/Ab2.mp3",
+      "C3": "sounds/bell/C3.mp3",
+      "E3": "sounds/bell/E3.mp3",
+      "Ab3": "sounds/bell/Ab3.mp3",
+      "C4": "sounds/bell/C4.mp3",
+      "E4": "sounds/bell/E4.mp3",
+      "Ab4": "sounds/bell/Ab4.mp3",
+      "C5": "sounds/bell/C5.mp3",
+      "E5": "sounds/bell/E5.mp3",
+      "Ab5": "sounds/bell/Ab5.mp3",
+      "C6": "sounds/bell/C6.mp3"
+    }
   }
 ]

@@ -206,7 +206,7 @@ body {
 }
 
 .stage-canvas.vertical {
-  width: 214px;
+  width: 204px;
   max-width: 100%;
   aspect-ratio: 9 / 16;
   margin: 0 auto;
@@ -474,8 +474,13 @@ input[type="range"] {
   white-space: nowrap;
 }
 
-.btn-compact:hover {
+.btn-compact:hover:not(:disabled) {
   opacity: 0.92;
+}
+
+.btn-compact:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .btn-ghost {

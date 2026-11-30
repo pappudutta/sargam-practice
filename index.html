@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sargam Practice — Bouncing Ball</title>
+  <title>Sargam Project</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="app">
     <header class="app-header">
       <div class="brand">
-        <h1>Sargam Practice</h1>
+        <h1>Sargam Project</h1>
         <span class="subtitle">Audio-synced visual trainer</span>
       </div>
       <span class="badge">Offline · WebM Export</span>
@@ -95,7 +95,7 @@
           </div>
           <textarea
             id="sargamInput"
-            rows="6"
+            rows="5"
             spellcheck="false"
             placeholder="Sa=C4&#10;tempo=100&#10;Sa Re Ga Ma Pa Dha Ni Sa'"
           ></textarea>
@@ -103,6 +103,36 @@
             Komal: <code>re ga dha ni</code> · Tivra: <code>Ma#</code> · Octave: <code>'</code> / <code>_</code> · Beats: <code>:2</code> · Rest: <code>-</code>
           </div>
           <div class="error-box" id="errorBox" hidden></div>
+        </section>
+
+        <!-- Saved Notes & Library (always visible for 1-click save/load) -->
+        <section class="panel-card library-card">
+          <div class="section-row">
+            <label for="songTitleInput">Saved Notes</label>
+            <span class="summary" id="libraryStatus">Auto-saved draft</span>
+          </div>
+          <div class="library-row">
+            <input type="text" id="songTitleInput" placeholder="Name these notes to save..." />
+            <button type="button" class="btn-compact btn-icon" id="saveSongBtn" title="Save notes for later" aria-label="Save notes for later">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-4-7 4V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              <span>Save</span>
+            </button>
+          </div>
+          <div class="library-row">
+            <select id="savedSongsSelect" aria-label="Saved songs">
+              <option value="">Load saved notes (0)...</option>
+            </select>
+            <button type="button" class="btn-compact btn-ghost btn-icon-only" id="deleteSongBtn" title="Delete selected saved note" aria-label="Delete selected saved note" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="btn-compact btn-ghost btn-icon-only" id="exportSongBtn" title="Export song (.json)" aria-label="Export song (.json)">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="btn-compact btn-ghost btn-icon-only" id="importSongBtn" title="Import song (.json)" aria-label="Import song (.json)">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+          </div>
         </section>
 
         <!-- Sound & Pitch -->
@@ -172,35 +202,6 @@
                 <option value="slide" selected>Slide on long bars</option>
                 <option value="arc">Single arc jump</option>
               </select>
-            </div>
-          </div>
-        </details>
-
-        <!-- Collapsible Song Library -->
-        <details class="drawer-card">
-          <summary class="drawer-summary">
-            <span>Song Library</span>
-            <span class="summary" id="libraryStatus">Saved locally</span>
-          </summary>
-          <div class="drawer-body">
-            <div class="library-row">
-              <input type="text" id="songTitleInput" placeholder="Song title..." />
-              <button type="button" class="btn-compact btn-icon" id="saveSongBtn" title="Save song" aria-label="Save song">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v17l-7-4-7 4V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-                <span>Save</span>
-              </button>
-            </div>
-            <div class="library-row">
-              <select id="savedSongsSelect" aria-label="Saved songs">
-                <option value="">Load saved song...</option>
-              </select>
-              <button type="button" class="btn-compact btn-ghost btn-icon-only" id="exportSongBtn" title="Export song (.json)" aria-label="Export song (.json)">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-              <button type="button" class="btn-compact btn-ghost btn-icon-only" id="importSongBtn" title="Import song (.json)" aria-label="Import song (.json)">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-              <input type="file" id="importFileInput" accept=".json,application/json" hidden />
             </div>
           </div>
         </details>

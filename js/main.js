@@ -45,6 +45,7 @@ const PLAY_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><pol
 const STOP_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>`;
 
 const STORAGE_KEY = "sargam_ball_songs_v1";
+const DRAFT_STORAGE_KEY = "sargam_ball_draft_v1";
 
 const DEFAULT_PATTERN = [
   "Sa=C4",
@@ -92,6 +93,7 @@ const progressFillEl = document.getElementById("progressFill");
 const songTitleInput = document.getElementById("songTitleInput");
 const saveSongBtn = document.getElementById("saveSongBtn");
 const savedSongsSelect = document.getElementById("savedSongsSelect");
+const deleteSongBtn = document.getElementById("deleteSongBtn");
 const exportSongBtn = document.getElementById("exportSongBtn");
 const importSongBtn = document.getElementById("importSongBtn");
 const importFileInput = document.getElementById("importFileInput");
@@ -179,6 +181,7 @@ function renderStyleSwitcher() {
       currentStyle = entry.impl;
       renderStyleSwitcher();
       resizeStage();
+      saveDraft();
       const state = getPlaybackState();
       drawStage(state.isPlaying ? state.songTime : 0);
     });
@@ -336,6 +339,7 @@ function reparse() {
   exportBtn.disabled = currentQueue.length === 0;
 
   resizeStage();
+  saveDraft();
   const state = getPlaybackState();
   drawStage(state.isPlaying ? state.songTime : 0);
 }
@@ -520,7 +524,17 @@ function handleGenerateRaga() {
     songTitleInput.value = autoTitle;
     lastGeneratedTitle = autoTitle;
   }
+  clearSavedSelection();
   reparse();
+}
+
+function clearSavedSelection() {
+  if (savedSongsSelect && savedSongsSelect.value) {
+    savedSongsSelect.value = "";
+  }
+  if (deleteSongBtn) {
+    deleteSongBtn.disabled = true;
+  }
 }
 
 // --- Song Library (localStorage + JSON export/import, notes[] regenerated from text) ---
@@ -545,17 +559,36 @@ function writeSavedSongs(songs) {
 
 function renderSavedSongsSelect() {
   const songs = readSavedSongs();
-  savedSongsSelect.innerHTML = `<option value="">Load saved song (${songs.length})...</option>`;
+  const prevValue = savedSongsSelect.value;
+  savedSongsSelect.innerHTML = `<option value="">Load saved notes (${songs.length})...</option>`;
   for (const song of songs) {
     const opt = document.createElement("option");
     opt.value = song.id;
     opt.textContent = song.title;
     savedSongsSelect.appendChild(opt);
   }
+  if (songs.some((s) => s.id === prevValue)) {
+    savedSongsSelect.value = prevValue;
+  }
+  if (deleteSongBtn) {
+    deleteSongBtn.disabled = !savedSongsSelect.value;
+  }
 }
 
-function buildCurrentSongRecord() {
-  const title = songTitleInput.value.trim() || `Sargam (${saSelect.value})`;
+function suggestSongTitle() {
+  if (currentQueue.notes.length > 0) {
+    const snippet = currentQueue.notes
+      .slice(0, 4)
+      .map((n) => n.label)
+      .join(" ");
+    return `${snippet} · ${tempoSlider.value} BPM`;
+  }
+  return `Sargam (${saSelect.value})`;
+}
+
+function buildCurrentSongRecord(useSuggestedTitle = false) {
+  const rawTitle = songTitleInput.value.trim();
+  const title = rawTitle || (useSuggestedTitle ? suggestSongTitle() : `Sargam (${saSelect.value})`);
   return {
     id: `song_${Date.now()}`,
     title,
@@ -564,46 +597,100 @@ function buildCurrentSongRecord() {
       sa: saSelect.value,
       tempo: Number(tempoSlider.value),
       instrument: activeInstrumentId,
+      style: currentStyle.name,
+      aspect: currentAspect,
       gravity: Number(gravitySlider.value),
       holdMode: holdModeSelect.value,
     },
   };
 }
 
+let isApplyingRecord = false;
+
+function saveDraft() {
+  if (isApplyingRecord) return;
+  try {
+    const draft = {
+      title: songTitleInput.value,
+      text: sargamInput.value,
+      settings: {
+        sa: saSelect.value,
+        tempo: Number(tempoSlider.value),
+        instrument: activeInstrumentId,
+        style: currentStyle.name,
+        aspect: currentAspect,
+        gravity: Number(gravitySlider.value),
+        holdMode: holdModeSelect.value,
+      },
+    };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    return draft && typeof draft.text === "string" ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 function applySongRecord(song) {
   if (!song || typeof song.text !== "string") return;
   if (getPlaybackState().isPlaying) handleStop();
 
-  songTitleInput.value = song.title || "";
-  const settings = song.settings || {};
-  if (settings.sa && [...saSelect.options].some((o) => o.value === settings.sa)) {
-    saSelect.value = settings.sa;
-  }
-  if (settings.tempo) {
-    tempoSlider.value = String(settings.tempo);
-  }
-  if (settings.gravity !== undefined) {
-    gravitySlider.value = String(settings.gravity);
-    gravityValue.textContent = `${Number(gravitySlider.value).toFixed(1)}x`;
-  }
-  if (settings.holdMode) {
-    const mapped = settings.holdMode === "rest" ? "slide" : settings.holdMode === "bounce" ? "arc" : settings.holdMode;
-    if ([...holdModeSelect.options].some((o) => o.value === mapped)) {
-      holdModeSelect.value = mapped;
+  isApplyingRecord = true;
+  try {
+    songTitleInput.value = song.title || "";
+    const settings = song.settings || {};
+    if (settings.sa && [...saSelect.options].some((o) => o.value === settings.sa)) {
+      saSelect.value = settings.sa;
     }
-  }
-  updateMotionSummary();
-  if (settings.instrument && instrumentColors[settings.instrument]) {
-    activeInstrumentId = settings.instrument;
-    renderInstrumentChips();
-  }
+    if (settings.tempo) {
+      tempoSlider.value = String(settings.tempo);
+    }
+    if (settings.gravity !== undefined) {
+      gravitySlider.value = String(settings.gravity);
+      gravityValue.textContent = `${Number(gravitySlider.value).toFixed(1)}x`;
+    }
+    if (settings.holdMode) {
+      const mapped = settings.holdMode === "rest" ? "slide" : settings.holdMode === "bounce" ? "arc" : settings.holdMode;
+      if ([...holdModeSelect.options].some((o) => o.value === mapped)) {
+        holdModeSelect.value = mapped;
+      }
+    }
+    updateMotionSummary();
+    if (settings.aspect && EXPORT_PRESETS[settings.aspect]) {
+      currentAspect = settings.aspect;
+      updateAspectButtons();
+    }
+    if (settings.style) {
+      const matchedStyle = STYLES.find((s) => s.impl.name === settings.style);
+      if (matchedStyle) {
+        currentStyle = matchedStyle.impl;
+        renderStyleSwitcher();
+      }
+    }
+    if (settings.instrument && instrumentColors[settings.instrument]) {
+      activeInstrumentId = settings.instrument;
+      renderInstrumentChips();
+    }
 
-  sargamInput.value = song.text;
+    sargamInput.value = song.text;
+  } finally {
+    isApplyingRecord = false;
+  }
   reparse();
 }
 
 function handleSaveSong() {
-  const record = buildCurrentSongRecord();
+  const record = buildCurrentSongRecord(true);
+  songTitleInput.value = record.title;
   const songs = readSavedSongs();
   const existingIdx = songs.findIndex(
     (s) => s.title.toLowerCase() === record.title.toLowerCase()
@@ -617,7 +704,21 @@ function handleSaveSong() {
   writeSavedSongs(songs);
   renderSavedSongsSelect();
   savedSongsSelect.value = record.id;
+  if (deleteSongBtn) deleteSongBtn.disabled = false;
+  saveDraft();
   libraryStatus.textContent = `Saved "${record.title}"`;
+}
+
+function handleDeleteSong() {
+  const selectedId = savedSongsSelect.value;
+  if (!selectedId) return;
+  const songs = readSavedSongs();
+  const target = songs.find((s) => s.id === selectedId);
+  const remaining = songs.filter((s) => s.id !== selectedId);
+  writeSavedSongs(remaining);
+  savedSongsSelect.value = "";
+  renderSavedSongsSelect();
+  libraryStatus.textContent = target ? `Deleted "${target.title}"` : "Deleted";
 }
 
 function handleExportSong() {
@@ -664,18 +765,34 @@ async function init() {
   renderInstrumentChips();
   renderSavedSongsSelect();
 
-  sargamInput.value = DEFAULT_PATTERN;
-  reparse();
+  const savedDraft = loadDraft();
+  if (savedDraft) {
+    applySongRecord(savedDraft);
+    libraryStatus.textContent = "Restored last notes";
+  } else {
+    sargamInput.value = DEFAULT_PATTERN;
+    reparse();
+  }
 
-  sargamInput.addEventListener("input", reparse);
+  sargamInput.addEventListener("input", () => {
+    lastGeneratedTitle = "";
+    clearSavedSelection();
+    reparse();
+  });
+  songTitleInput.addEventListener("input", () => {
+    clearSavedSelection();
+    saveDraft();
+  });
   generateBtn.addEventListener("click", handleGenerateRaga);
 
   saSelect.addEventListener("change", () => {
+    clearSavedSelection();
     upsertHeaderInText("Sa", saSelect.value);
     reparse();
   });
 
   tempoSlider.addEventListener("input", () => {
+    clearSavedSelection();
     upsertHeaderInText("tempo", tempoSlider.value);
     reparse();
   });
@@ -684,6 +801,7 @@ async function init() {
     gravityValue.textContent = `${Number(gravitySlider.value).toFixed(1)}x`;
     updateMotionSummary();
     resizeStage();
+    saveDraft();
     const state = getPlaybackState();
     drawStage(state.isPlaying ? state.songTime : 0);
   });
@@ -691,6 +809,7 @@ async function init() {
   holdModeSelect.addEventListener("change", () => {
     updateMotionSummary();
     resizeStage();
+    saveDraft();
     const state = getPlaybackState();
     drawStage(state.isPlaying ? state.songTime : 0);
   });
@@ -713,16 +832,20 @@ async function init() {
     currentAspect = btn.dataset.aspect;
     updateAspectButtons();
     resizeStage();
+    saveDraft();
     const state = getPlaybackState();
     drawStage(state.isPlaying ? state.songTime : 0);
   });
 
   saveSongBtn.addEventListener("click", handleSaveSong);
+  deleteSongBtn.addEventListener("click", handleDeleteSong);
   savedSongsSelect.addEventListener("change", () => {
     const songs = readSavedSongs();
-    const match = songs.find((s) => s.id === savedSongsSelect.value);
+    const match = songs.find((s) => String(s.id) === savedSongsSelect.value);
+    if (deleteSongBtn) deleteSongBtn.disabled = !match;
     if (match) {
       applySongRecord(match);
+      saveDraft();
       libraryStatus.textContent = `Loaded "${match.title}"`;
     }
   });

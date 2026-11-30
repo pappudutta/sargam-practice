@@ -91,8 +91,12 @@ export async function ensureAudioContext() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AudioContextClass();
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = 0.72;
-    masterGain.connect(audioCtx.destination);
+    masterGain.gain.value = 0.78;
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.ratio.value = 6;
+    masterGain.connect(limiter);
+    limiter.connect(audioCtx.destination);
   }
   if (audioCtx.state === "suspended") {
     await audioCtx.resume();
@@ -169,6 +173,25 @@ export function registerInstrumentSamples(instruments) {
  * Fetch and decode any registered sample files into AudioBuffers.
  * Missing or unreachable files are skipped so synth fallback remains seamless.
  */
+/**
+ * Find the start offset (in seconds) past any MP3 encoder leading silence
+ * so note transients trigger right on the beat.
+ * @param {AudioBuffer} audioBuffer
+ * @returns {number}
+ */
+function detectLeadingSilenceOffset(audioBuffer) {
+  const data = audioBuffer.getChannelData(0);
+  const threshold = 0.004;
+  const maxScan = Math.min(data.length, Math.floor(audioBuffer.sampleRate * 0.25));
+  for (let i = 0; i < maxScan; i += 1) {
+    if (Math.abs(data[i]) >= threshold) {
+      const preRoll = Math.floor(audioBuffer.sampleRate * 0.002);
+      return Math.max(0, (i - preRoll) / audioBuffer.sampleRate);
+    }
+  }
+  return 0;
+}
+
 export async function preloadInstrumentSamples(ctxOverride = null) {
   if (samplesLoadPromise) return samplesLoadPromise;
   if (sampleDefs.size === 0 || window.location.protocol === "file:") {
@@ -188,10 +211,11 @@ export async function preloadInstrumentSamples(ctxOverride = null) {
               if (!res.ok) return;
               const buf = await res.arrayBuffer();
               const decoded = await ctx.decodeAudioData(buf);
+              const offset = detectLeadingSilenceOffset(decoded);
               if (!loadedSamples.has(instId)) {
                 loadedSamples.set(instId, []);
               }
-              loadedSamples.get(instId).push({ pitch: def.pitch, buffer: decoded });
+              loadedSamples.get(instId).push({ pitch: def.pitch, buffer: decoded, offset });
               loadedSamples.get(instId).sort((a, b) => a.pitch - b.pitch);
             } catch {
               // Keep synth fallback when a sample asset is absent or invalid
@@ -213,7 +237,10 @@ export async function preloadInstrumentSamples(ctxOverride = null) {
 function scheduleSampleNote(ctx, note, exactTime, sampleEntry, destination = masterGain, trackVoices = true) {
   const velocity = Math.max(0.05, Math.min(1, note.velocity ?? 0.8));
   const duration = Math.max(0.03, note.duration);
-  const release = Math.min(0.18, Math.max(0.035, duration * 0.25));
+  const release =
+    note.instrument === "flute"
+      ? Math.min(0.16, Math.max(0.05, duration * 0.25))
+      : Math.min(0.38, Math.max(0.12, duration * 0.35));
   const sustainEnd = exactTime + Math.max(0.015, duration);
   const stopTime = sustainEnd + release;
 
@@ -225,16 +252,17 @@ function scheduleSampleNote(ctx, note, exactTime, sampleEntry, destination = mas
   );
 
   const envGain = ctx.createGain();
-  const peak = 0.72 * velocity;
+  const peak = 0.78 * velocity;
+  const attack = note.instrument === "flute" ? 0.022 : 0.005;
   envGain.gain.setValueAtTime(0.0001, exactTime);
-  envGain.gain.linearRampToValueAtTime(peak, exactTime + 0.006);
+  envGain.gain.linearRampToValueAtTime(peak, exactTime + attack);
   envGain.gain.setValueAtTime(peak, sustainEnd);
   envGain.gain.exponentialRampToValueAtTime(0.0001, stopTime);
 
   source.connect(envGain);
   envGain.connect(destination);
 
-  source.start(exactTime);
+  source.start(exactTime, sampleEntry.offset || 0);
   source.stop(stopTime + 0.02);
 
   if (trackVoices) {
@@ -425,8 +453,12 @@ export async function playQueue(queue, optionsOrCallback) {
       ? { onComplete: optionsOrCallback }
       : optionsOrCallback || {};
 
+  const preId = playbackId;
   const ctx = await ensureAudioContext();
-  preloadInstrumentSamples();
+  await preloadInstrumentSamples(ctx);
+  if (preId !== playbackId) {
+    return ctx.currentTime;
+  }
 
   if (!queue || queue.length === 0) {
     return ctx.currentTime;

@@ -129,19 +129,19 @@ function buildBallSegments() {
   for (let i = 0; i < anchorSteps.length; i += 1) {
     const curr = anchorSteps[i];
     const barEnd = curr.note.time + curr.note.duration;
-    const isLongBar = curr.note.duration > typicalBeat * 1.25;
+    // Slide on any bar that is relatively longer than the beat OR >= 0.72s (~120px+ wide)
+    const isLongBar =
+      curr.note.duration > typicalBeat * 1.25 || curr.note.duration >= 0.72;
 
     if (i < anchorSteps.length - 1) {
       const next = anchorSteps[i + 1];
 
       if (holdMode === "slide" && isLongBar) {
         const hasRestGap = next.note.time - barEnd > 0.05;
+        const hopTime = Math.min(0.42, curr.note.duration * 0.4);
         const launchTime = hasRestGap
-          ? Math.max(curr.note.time, barEnd - 0.06)
-          : Math.max(
-              curr.note.time,
-              next.note.time - Math.min(0.48, curr.note.duration * 0.42)
-            );
+          ? Math.max(curr.note.time, barEnd - 0.05)
+          : Math.max(curr.note.time, next.note.time - hopTime);
 
         curr.breakTime = launchTime;
         if (launchTime > curr.note.time + 0.01) {
@@ -428,6 +428,21 @@ export default {
       roundRectPath(ctx, left, screenY, width, 3.5, 3);
       ctx.fillStyle = isActive ? mixWhite(color, 0.6) : mixWhite(color, 0.15);
       ctx.fill();
+
+      // Subtle motion texture on bars + glowing slid rail behind hitX while sliding
+      if (width > 64) {
+        ctx.fillStyle = rgba("#ffffff", isActive ? 0.16 : 0.08);
+        for (let tx = left + 26; tx < left + width - 10; tx += 28) {
+          ctx.fillRect(tx, screenY + 5, 6, 2);
+        }
+      }
+
+      if (isActive && hitX > left) {
+        const slidW = Math.min(width, hitX - left);
+        roundRectPath(ctx, left, screenY, slidW, 4, 2);
+        ctx.fillStyle = mixWhite(color, 0.85);
+        ctx.fill();
+      }
 
       ctx.beginPath();
       ctx.arc(stepX, screenY + 2, isActive ? 4 : 2.8, 0, Math.PI * 2);
