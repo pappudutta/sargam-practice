@@ -28,6 +28,45 @@ const NOTE_BASE_SEMITONES = {
   B: 11,
 };
 
+const WESTERN_SEMITONE_NAMES = [
+  "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+];
+
+const SARGAM_SEMITONE_NAMES = [
+  "Sa", "re", "Re", "ga", "Ga", "Ma", "Ma#", "Pa", "dha", "Dha", "ni", "Ni",
+];
+
+/**
+ * Convert a MIDI note number to scientific Western pitch name (e.g. 60 -> "C4").
+ * @param {number} midi
+ * @returns {string}
+ */
+export function midiToNoteName(midi) {
+  if (!Number.isFinite(midi)) return "";
+  const rounded = Math.round(midi);
+  const pc = ((rounded % 12) + 12) % 12;
+  const octave = Math.floor(rounded / 12) - 1;
+  return `${WESTERN_SEMITONE_NAMES[pc]}${octave}`;
+}
+
+/**
+ * Format a note's display label according to notationMode ("western" | "both" | "sargam").
+ */
+export function formatNoteLabel(note, notationMode = "western", saMidi = 60) {
+  if (!note) return "";
+  const western = note.westernLabel || midiToNoteName(note.pitch);
+  let sargam = note.sargamLabel;
+  if (!sargam) {
+    const semitone = (((note.pitch - saMidi) % 12) + 12) % 12;
+    const oct = Math.floor((note.pitch - saMidi) / 12);
+    const mark = oct > 0 ? "'".repeat(oct) : oct < 0 ? "_".repeat(-oct) : "";
+    sargam = `${SARGAM_SEMITONE_NAMES[semitone]}${mark}`;
+  }
+  if (notationMode === "sargam") return sargam;
+  if (notationMode === "both") return `${western}·${sargam}`;
+  return western;
+}
+
 /**
  * Convert a scientific pitch name (e.g. "C4", "F#3", "Bb4") to a MIDI number.
  * Returns null if the pitch name is invalid or out of MIDI range (0..127).
@@ -53,11 +92,12 @@ export function noteNameToMidi(name) {
 }
 
 /**
- * Parse a sargam note or rest token.
+ * Parse a Western scientific note (e.g. C4, F#4, Bb3, G:0.75), sargam note, or rest token.
  * @param {string} token
  * @param {Record<string, number>} sargamMap
+ * @param {number} saMidi
  */
-function parseToken(token, sargamMap) {
+function parseToken(token, sargamMap, saMidi = 60) {
   if (token.startsWith("-")) {
     const restMatch = /^-(?::(\d+(?:\.\d+)?))?$/.exec(token);
     if (!restMatch) {
@@ -70,6 +110,35 @@ function parseToken(token, sargamMap) {
     return { isRest: true, beats };
   }
 
+  // Western pitch token (capital A..G followed by optional #/b, optional octave, optional :duration)
+  const westernMatch = /^([A-G])([#b]?)(-?\d+)?(?::(\d+(?:\.\d+)?))?$/.exec(token);
+  if (westernMatch) {
+    const [, letter, accidental, octaveStr, durationStr] = westernMatch;
+    let semitone = NOTE_BASE_SEMITONES[letter];
+    if (accidental === "#") semitone += 1;
+    else if (accidental === "b") semitone -= 1;
+
+    const defaultOctave = Math.floor(saMidi / 12) - 1;
+    const octave = octaveStr !== undefined ? Number(octaveStr) : defaultOctave;
+    const midi = (octave + 1) * 12 + semitone;
+    if (!Number.isInteger(midi) || midi < 0 || midi > 127) {
+      return { error: `MIDI pitch out of range in "${token}"` };
+    }
+
+    const beats = durationStr !== undefined ? Number(durationStr) : 1;
+    if (!Number.isFinite(beats) || beats <= 0) {
+      return { error: `Note duration must be > 0 in "${token}"` };
+    }
+
+    return {
+      isRest: false,
+      isWestern: true,
+      midi,
+      label: `${letter}${accidental}${octaveStr !== undefined ? octave : defaultOctave}`,
+      beats,
+    };
+  }
+
   const noteMatch = /^([A-Za-z]+#?)('*|_*)(?::(\d+(?:\.\d+)?))?$/.exec(token);
   if (!noteMatch) {
     return { error: `Unrecognized token "${token}"` };
@@ -78,7 +147,7 @@ function parseToken(token, sargamMap) {
   const [, baseName, octaveMarks, durationStr] = noteMatch;
   const semitone = sargamMap[baseName];
   if (semitone === undefined) {
-    return { error: `Unknown sargam note "${token}"` };
+    return { error: `Unknown note "${token}"` };
   }
 
   let octaveOffset = 0;
@@ -92,6 +161,7 @@ function parseToken(token, sargamMap) {
 
   return {
     isRest: false,
+    isWestern: false,
     label: `${baseName}${octaveMarks}`,
     semitone,
     octaveOffset,
@@ -146,13 +216,13 @@ export function parseSargam(text, options = {}) {
       const key = trimmed.slice(0, eqIndex).trim();
       const rawValue = trimmed.slice(eqIndex + 1).trim();
 
-      if (key === "Sa") {
+      if (key === "Sa" || key === "Key" || key === "Root") {
         const parsedMidi = noteNameToMidi(rawValue);
         if (parsedMidi === null) {
           errors.push({
             line: lineNum,
             token: trimmed,
-            message: `Line ${lineNum}: invalid Sa pitch "${rawValue}" (expected e.g. C4, F#3, Bb4).`,
+            message: `Line ${lineNum}: invalid ${key} pitch "${rawValue}" (expected e.g. C4, F#3, Bb4).`,
           });
         } else {
           saName = rawValue;
@@ -184,7 +254,7 @@ export function parseSargam(text, options = {}) {
     const tokens = trimmed.split(/\s+/);
 
     for (const token of tokens) {
-      const parsed = parseToken(token, sargamMap);
+      const parsed = parseToken(token, sargamMap, saMidi);
       if (parsed.error) {
         errors.push({
           line: lineNum,
@@ -201,7 +271,9 @@ export function parseSargam(text, options = {}) {
         continue;
       }
 
-      const pitch = saMidi + parsed.semitone + 12 * parsed.octaveOffset;
+      const pitch = parsed.isWestern
+        ? parsed.midi
+        : saMidi + parsed.semitone + 12 * parsed.octaveOffset;
       if (pitch < 0 || pitch > 127) {
         errors.push({
           line: lineNum,
@@ -211,13 +283,23 @@ export function parseSargam(text, options = {}) {
         continue;
       }
 
+      const westernLabel = parsed.isWestern ? parsed.label : midiToNoteName(pitch);
+      const semFromSa = (((pitch - saMidi) % 12) + 12) % 12;
+      const octOffset = Math.floor((pitch - saMidi) / 12);
+      const octMarks = octOffset > 0 ? "'".repeat(octOffset) : octOffset < 0 ? "_".repeat(-octOffset) : "";
+      const sargamLabel = parsed.isWestern
+        ? `${SARGAM_SEMITONE_NAMES[semFromSa]}${octMarks}`
+        : parsed.label;
+
       events.push({
         time: cursorTime,
         duration,
         pitch,
         instrument,
         velocity,
-        label: parsed.label,
+        label: parsed.isWestern ? westernLabel : sargamLabel,
+        westernLabel,
+        sargamLabel,
       });
 
       cursorTime = Number((cursorTime + duration).toFixed(6));

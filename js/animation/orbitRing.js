@@ -8,9 +8,21 @@ import {
   EFFECT_DURATIONS,
   rgba,
   mixWhite,
+  darkenHex,
   drawHitGlowAndRipple,
   drawHitParticles,
 } from "../effects.js";
+import {
+  SWARA_NEON_COLORS,
+  drawSpaceBackground,
+  getSwaraColor,
+} from "../spaceBackground.js";
+import { formatNoteLabel, midiToNoteName } from "../parser.js";
+import {
+  computeImpactEnergy,
+  drawReactivePulse,
+  drawCreatorOverlay,
+} from "../creatorOverlay.js";
 
 const SWARA_NAMES = [
   "Sa", "re", "Re", "ga", "Ga", "Ma",
@@ -23,6 +35,11 @@ let cx = 224;
 let cy = 140;
 let ringR = 86;
 let saMidi = 60;
+let bgStyle = "aurora";
+let notationMode = "western";
+let stageSettings = {};
+let rawNotes = [];
+let totalSongDuration = 0;
 let defaultColor = "#4da6ff";
 let instrumentColors = { piano: "#4da6ff" };
 
@@ -101,9 +118,16 @@ export default {
     stageWidth = settings.width || canvas.clientWidth || canvas.width || 448;
     stageHeight = settings.height || canvas.clientHeight || canvas.height || 280;
     cx = stageWidth * 0.5;
-    cy = stageHeight * 0.52;
-    ringR = Math.max(58, Math.min(stageWidth, stageHeight) * 0.34);
+    cy = stageHeight > stageWidth ? stageHeight * 0.53 : stageHeight * 0.55;
+    ringR = Math.max(56, Math.min(stageWidth, stageHeight) * 0.33);
     saMidi = settings.saMidi ?? 60;
+    bgStyle = settings.bgStyle || "aurora";
+    notationMode = settings.notationMode || "western";
+    stageSettings = settings;
+    rawNotes = notes;
+    totalSongDuration = notes.length > 0
+      ? Math.max(...notes.map((n) => n.time + n.duration))
+      : 0;
     instrumentColors = settings.instrumentColors || { piano: "#4da6ff" };
     defaultColor = settings.defaultColor || "#4da6ff";
 
@@ -116,7 +140,8 @@ export default {
         angle,
         nodeX: cx + Math.cos(angle) * ringR,
         nodeY: cy + Math.sin(angle) * ringR,
-        color: instrumentColors[note.instrument] || defaultColor,
+        color: getSwaraColor(note.pitch, saMidi) || instrumentColors[note.instrument] || defaultColor,
+        displayLabel: formatNoteLabel(note, notationMode, saMidi),
       };
     });
   },
@@ -124,12 +149,11 @@ export default {
   onNote(_note) {},
 
   draw(ctx, now) {
-    // 1. Radial dark background
-    const bgGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, Math.max(stageWidth, stageHeight) * 0.7);
-    bgGrad.addColorStop(0, "#172136");
-    bgGrad.addColorStop(1, "#090d15");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, stageWidth, stageHeight);
+    const impact = computeImpactEnergy(rawNotes, now, (n) => getSwaraColor(n.pitch, saMidi));
+
+    // 1. Selected smooth atmospheric background + audio-reactive onset pulse
+    drawSpaceBackground(ctx, stageWidth, stageHeight, now, 0.55, bgStyle);
+    drawReactivePulse(ctx, stageWidth, stageHeight, impact.energy, impact.accentColor);
 
     let activeItem = null;
     for (const item of items) {
@@ -141,34 +165,58 @@ export default {
 
     const ringColor = activeItem ? activeItem.color : defaultColor;
 
-    // 2. Main orbit ring
+    // 2. Subtle tilted 3D cosmic gyroscopic orbit rings rotating smoothly
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(now * 0.14);
+    ctx.scale(1.16, 0.52);
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR * 1.18, 0, Math.PI * 2);
+    ctx.strokeStyle = rgba(ringColor, 0.18);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = rgba(ringColor, 0.45);
+    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-    ctx.strokeStyle = rgba(ringColor, 0.28);
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = rgba(mixWhite(ringColor, 0.35), 0.36);
+    ctx.lineWidth = 2.2;
     ctx.stroke();
+    ctx.restore();
 
-    // 3. Twelve swara nodes around the dial
+    // 3. Twelve vibrant colorful swara planet nodes around the cosmic dial
     for (let s = 0; s < 12; s += 1) {
       const a = getAngleForSemitone(s);
       const nx = cx + Math.cos(a) * ringR;
       const ny = cy + Math.sin(a) * ringR;
-      const lx = cx + Math.cos(a) * (ringR + 18);
-      const ly = cy + Math.sin(a) * (ringR + 18);
+      const lx = cx + Math.cos(a) * (ringR + 19);
+      const ly = cy + Math.sin(a) * (ringR + 19);
       const isLit = activeItem && activeItem.semitone === s;
+      const nodeColor = SWARA_NEON_COLORS[s];
 
+      ctx.save();
+      if (isLit) {
+        ctx.shadowColor = rgba(nodeColor, 0.9);
+        ctx.shadowBlur = 12;
+      }
       ctx.beginPath();
-      ctx.arc(nx, ny, isLit ? 6 : 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = isLit ? "#ffffff" : "rgba(147, 161, 184, 0.4)";
+      ctx.arc(nx, ny, isLit ? 6.5 : 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = isLit ? "#ffffff" : rgba(nodeColor, 0.72);
       ctx.fill();
+      ctx.restore();
 
       ctx.font = isLit
         ? "700 11px system-ui, -apple-system, sans-serif"
-        : "500 10px system-ui, -apple-system, sans-serif";
+        : "600 10px system-ui, -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = isLit ? mixWhite(ringColor, 0.65) : "rgba(147, 161, 184, 0.65)";
-      ctx.fillText(SWARA_NAMES[s], lx, ly);
+      ctx.fillStyle = isLit ? "#ffffff" : rgba(mixWhite(nodeColor, 0.45), 0.82);
+      const westernStep = midiToNoteName(saMidi + s).replace(/-?\d+$/, "");
+      const dialText = notationMode === "sargam" ? SWARA_NAMES[s] : westernStep;
+      ctx.fillText(dialText, lx, ly);
     }
     ctx.textBaseline = "alphabetic";
 
@@ -206,29 +254,57 @@ export default {
     if (activeItem) {
       ctx.font = "700 28px system-ui, -apple-system, sans-serif";
       ctx.fillStyle = mixWhite(activeItem.color, 0.55);
-      ctx.fillText(activeItem.note.label, cx, cy);
+      ctx.fillText(activeItem.displayLabel, cx, cy);
     } else {
-      ctx.font = "600 14px system-ui, -apple-system, sans-serif";
-      ctx.fillStyle = "rgba(147, 161, 184, 0.6)";
-      ctx.fillText("SARGAM", cx, cy);
+      ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "rgba(182, 198, 224, 0.65)";
+      ctx.fillText(notationMode === "sargam" ? "SARGAM" : "NOTES", cx, cy);
     }
     ctx.textBaseline = "alphabetic";
 
-    // 7. Traveler orb gliding along the ring
+    // 7. Smooth cosmic comet trail + 3D luminous traveler orb
     const orb = evaluateOrbAt(now);
     if (orb) {
+      for (let i = 7; i >= 1; i -= 1) {
+        const dt = i * 0.018;
+        const past = evaluateOrbAt(now - dt);
+        const nextPast = evaluateOrbAt(now - (i - 1) * 0.018);
+        if (!past || !nextPast) continue;
+        const u = 1 - i / 8;
+        ctx.strokeStyle = rgba(mixWhite(past.color, 0.35), u * 0.42);
+        ctx.lineWidth = Math.max(1.5, 11 * u);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(past.x, past.y);
+        ctx.lineTo(nextPast.x, nextPast.y);
+        ctx.stroke();
+      }
+
       ctx.save();
-      ctx.shadowColor = rgba(orb.color, 0.8);
-      ctx.shadowBlur = 14;
-      const grad = ctx.createRadialGradient(orb.x - 2, orb.y - 2, 1, orb.x, orb.y, 9);
+      ctx.shadowColor = rgba(orb.color, 0.85);
+      ctx.shadowBlur = 16;
+      const grad = ctx.createRadialGradient(orb.x - 3, orb.y - 3, 1, orb.x, orb.y, 10);
       grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(0.5, mixWhite(orb.color, 0.45));
-      grad.addColorStop(1, orb.color);
+      grad.addColorStop(0.32, mixWhite(orb.color, 0.55));
+      grad.addColorStop(0.75, orb.color);
+      grad.addColorStop(1, darkenHex(orb.color, 0.52));
       ctx.beginPath();
-      ctx.arc(orb.x, orb.y, 9, 0, Math.PI * 2);
+      ctx.arc(orb.x, orb.y, 10, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
       ctx.restore();
     }
+
+    // 8. On-canvas Creator HUD overlay
+    drawCreatorOverlay(ctx, {
+      width: stageWidth,
+      height: stageHeight,
+      now,
+      totalDuration: totalSongDuration,
+      activeNote: impact.activeNote,
+      energy: impact.energy,
+      accentColor: impact.accentColor,
+      settings: stageSettings,
+    });
   },
 };

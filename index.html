@@ -10,15 +10,15 @@
   <main class="app">
     <header class="app-header">
       <div class="brand">
-        <h1>Sargam Project</h1>
-        <span class="subtitle">Audio-synced visual trainer</span>
+        <h1>Sargam Studio</h1>
+        <span class="subtitle">Cosmic music visualizer · Western &amp; Sargam</span>
       </div>
-      <span class="badge">Offline · WebM Export</span>
+      <span class="badge">60 fps · Shorts &amp; Reels</span>
     </header>
 
     <div class="studio-grid">
       <!-- Left column: Stage, Style Switcher & Transport -->
-      <div class="stage-column">
+      <div class="stage-column" id="stageColumn">
         <section class="top-bar">
           <div class="style-switcher" id="styleSwitcher" role="radiogroup" aria-label="Animation style"></div>
           <div class="aspect-switcher" id="aspectSwitcher" role="radiogroup" aria-label="Video aspect ratio">
@@ -31,6 +31,9 @@
               <span>16:9</span>
             </button>
           </div>
+          <button type="button" class="fullscreen-btn" id="fullscreenBtn" aria-pressed="false" title="Full Screen (F)" aria-label="Full Screen">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </section>
 
         <section class="stage-panel" aria-live="polite">
@@ -47,10 +50,21 @@
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>
               <span>Play</span>
             </button>
-            <button type="button" class="btn btn-export btn-icon" id="exportBtn" title="Export offline WebM video">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>Export</span>
+            <button type="button" class="btn btn-export btn-icon" id="exportBtn" title="Record &amp; download lag-free offline WebM video">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
+              <span>Record Video</span>
             </button>
+          </div>
+          <div class="record-options">
+            <span class="summary" title="Rendered offline frame-by-frame so playback never drops frames">Lag-free offline render</span>
+            <select id="exportFpsSelect" class="fps-select" aria-label="Recording frame rate">
+              <option value="60" selected>60 fps (Smooth)</option>
+              <option value="30">30 fps (Fast)</option>
+            </select>
+          </div>
+          <div class="bg-row">
+            <span class="summary">Background</span>
+            <div class="bg-switcher" id="bgSwitcher" role="radiogroup" aria-label="Background style"></div>
           </div>
         </section>
 
@@ -65,6 +79,7 @@
           <div class="progress-track" aria-label="Export progress">
             <div class="progress-fill" id="exportProgressFill"></div>
           </div>
+          <video id="exportPreviewVideo" class="export-preview" controls playsinline hidden></video>
         </section>
       </div>
 
@@ -90,17 +105,17 @@
         <!-- Sargam editor -->
         <section class="panel-card editor-section">
           <div class="section-row">
-            <label for="sargamInput">Sargam Notes</label>
+            <label for="sargamInput">Notes (Western &amp; Sargam)</label>
             <span class="summary" id="queueSummary">0 notes</span>
           </div>
           <textarea
             id="sargamInput"
             rows="5"
             spellcheck="false"
-            placeholder="Sa=C4&#10;tempo=100&#10;Sa Re Ga Ma Pa Dha Ni Sa'"
+            placeholder="Key=C4&#10;tempo=115&#10;C4 D4 E4 F4 G4 A4 B4 C5"
           ></textarea>
           <div class="syntax-hint">
-            Komal: <code>re ga dha ni</code> · Tivra: <code>Ma#</code> · Octave: <code>'</code> / <code>_</code> · Beats: <code>:2</code> · Rest: <code>-</code>
+            Western: <code>C4 F#4 Bb3 G:2</code> · Sargam: <code>Sa Re ga Ma# Pa'</code> · Rest: <code>-</code>
           </div>
           <div class="error-box" id="errorBox" hidden></div>
         </section>
@@ -142,7 +157,7 @@
           </div>
           <div class="controls-grid">
             <div class="compact-field">
-              <label for="saSelect">Sa</label>
+              <label for="saSelect">Key / Sa</label>
               <select id="saSelect">
                 <option value="C3">C3</option>
                 <option value="C#3">C#3</option>
@@ -180,6 +195,39 @@
             </div>
           </div>
         </section>
+
+        <!-- Collapsible Creator Overlay & Audio Mix -->
+        <details class="drawer-card" open>
+          <summary class="drawer-summary">
+            <span>Creator Video Setup</span>
+            <span class="summary" id="creatorSummary">Western · Title HUD · Reverb</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="creator-grid">
+              <div class="compact-field">
+                <label for="videoTitleInput">Video Title Overlay</label>
+                <input type="text" id="videoTitleInput" placeholder="e.g. Happy Birthday 🎹" />
+              </div>
+              <div class="compact-field">
+                <label for="creatorHandleInput">Creator @Handle</label>
+                <input type="text" id="creatorHandleInput" placeholder="e.g. @yourchannel" />
+              </div>
+              <div class="compact-field">
+                <label for="notationModeSelect">Note Labels</label>
+                <select id="notationModeSelect">
+                  <option value="western" selected>Western (C4, G4)</option>
+                  <option value="both">Both (G4 · Pa)</option>
+                  <option value="sargam">Sargam (Sa, Pa)</option>
+                </select>
+              </div>
+              <div class="compact-field creator-toggles">
+                <label class="toggle-chip"><input type="checkbox" id="showOverlayCheck" checked /><span>Title &amp; Note HUD</span></label>
+                <label class="toggle-chip"><input type="checkbox" id="reverbCheck" checked /><span>Studio Reverb</span></label>
+                <label class="toggle-chip"><input type="checkbox" id="safeZoneCheck" /><span>9:16 Safe Zone</span></label>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <!-- Collapsible Motion Settings -->
         <details class="drawer-card">

@@ -13,6 +13,9 @@ const LOOKAHEAD_SEC = 0.15;
 
 let audioCtx = null;
 let masterGain = null;
+let noteInputGain = null;
+let liveWetGain = null;
+let studioReverbEnabled = true;
 let isPlaying = false;
 let playbackId = 0;
 let playbackStartTime = 0;
@@ -82,6 +85,44 @@ const SYNTH_PROFILES = {
   },
 };
 
+function createStudioImpulse(ctx, seconds = 1.15, decay = 3.8) {
+  const rate = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(rate * seconds));
+  const preDelaySamples = Math.floor(rate * 0.014);
+  const impulse = ctx.createBuffer(2, length, rate);
+  let seed = 135791;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 4294967296) * 2 - 1;
+  };
+  // Dual-stage low-pass filtering removes harsh high-frequency hiss from the room tail
+  const lpAlpha = 0.22;
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = impulse.getChannelData(ch);
+    let lp1 = 0;
+    let lp2 = 0;
+    for (let i = 0; i < length; i += 1) {
+      if (i < preDelaySamples) {
+        data[i] = 0;
+        continue;
+      }
+      const t = (i - preDelaySamples) / Math.max(1, length - preDelaySamples);
+      const raw = nextRand() * Math.pow(1 - t, decay);
+      lp1 += lpAlpha * (raw - lp1);
+      lp2 += lpAlpha * (lp1 - lp2);
+      data[i] = lp2;
+    }
+  }
+  return impulse;
+}
+
+export function setStudioReverb(enabled) {
+  studioReverbEnabled = Boolean(enabled);
+  if (liveWetGain && audioCtx) {
+    liveWetGain.gain.setTargetAtTime(studioReverbEnabled ? 0.11 : 0, audioCtx.currentTime, 0.03);
+  }
+}
+
 /**
  * Lazily create and resume the shared AudioContext on user interaction.
  * @returns {Promise<AudioContext>}
@@ -91,10 +132,30 @@ export async function ensureAudioContext() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     audioCtx = new AudioContextClass();
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = 0.78;
+    masterGain.gain.value = 0.85;
+
+    noteInputGain = audioCtx.createGain();
+    noteInputGain.gain.value = 1.0;
+
+    const dryGain = audioCtx.createGain();
+    dryGain.gain.value = 0.96;
+
+    const convolver = audioCtx.createConvolver();
+    convolver.buffer = createStudioImpulse(audioCtx);
+    liveWetGain = audioCtx.createGain();
+    liveWetGain.gain.value = studioReverbEnabled ? 0.11 : 0;
+
     const limiter = audioCtx.createDynamicsCompressor();
     limiter.threshold.value = -6;
     limiter.ratio.value = 6;
+
+    noteInputGain.connect(dryGain);
+    dryGain.connect(masterGain);
+
+    noteInputGain.connect(convolver);
+    convolver.connect(liveWetGain);
+    liveWetGain.connect(masterGain);
+
     masterGain.connect(limiter);
     limiter.connect(audioCtx.destination);
   }
@@ -179,17 +240,27 @@ export function registerInstrumentSamples(instruments) {
  * @param {AudioBuffer} audioBuffer
  * @returns {number}
  */
-function detectLeadingSilenceOffset(audioBuffer) {
+function analyzeSampleMetrics(audioBuffer) {
   const data = audioBuffer.getChannelData(0);
   const threshold = 0.004;
   const maxScan = Math.min(data.length, Math.floor(audioBuffer.sampleRate * 0.25));
+  let offset = 0;
   for (let i = 0; i < maxScan; i += 1) {
     if (Math.abs(data[i]) >= threshold) {
       const preRoll = Math.floor(audioBuffer.sampleRate * 0.002);
-      return Math.max(0, (i - preRoll) / audioBuffer.sampleRate);
+      offset = Math.max(0, (i - preRoll) / audioBuffer.sampleRate);
+      break;
     }
   }
-  return 0;
+
+  let peak = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const a = Math.abs(data[i]);
+    if (a > peak) peak = a;
+  }
+  // Normalize quiet SoundFont samples (~ -21 dB) up to clean studio level cleanly
+  const gainBoost = peak > 0.01 ? Math.min(6.0, Math.max(1.0, 0.56 / peak)) : 1.0;
+  return { offset, gainBoost };
 }
 
 export async function preloadInstrumentSamples(ctxOverride = null) {
@@ -211,11 +282,16 @@ export async function preloadInstrumentSamples(ctxOverride = null) {
               if (!res.ok) return;
               const buf = await res.arrayBuffer();
               const decoded = await ctx.decodeAudioData(buf);
-              const offset = detectLeadingSilenceOffset(decoded);
+              const { offset, gainBoost } = analyzeSampleMetrics(decoded);
               if (!loadedSamples.has(instId)) {
                 loadedSamples.set(instId, []);
               }
-              loadedSamples.get(instId).push({ pitch: def.pitch, buffer: decoded, offset });
+              loadedSamples.get(instId).push({
+                pitch: def.pitch,
+                buffer: decoded,
+                offset,
+                gainBoost,
+              });
               loadedSamples.get(instId).sort((a, b) => a.pitch - b.pitch);
             } catch {
               // Keep synth fallback when a sample asset is absent or invalid
@@ -237,27 +313,31 @@ export async function preloadInstrumentSamples(ctxOverride = null) {
 function scheduleSampleNote(ctx, note, exactTime, sampleEntry, destination = masterGain, trackVoices = true) {
   const velocity = Math.max(0.05, Math.min(1, note.velocity ?? 0.8));
   const duration = Math.max(0.03, note.duration);
-  const release =
+  const playbackRate = computePlaybackRate(note.pitch, sampleEntry.pitch);
+  const availSec = Math.max(
+    0.1,
+    (sampleEntry.buffer.duration - (sampleEntry.offset || 0)) / Math.max(0.25, playbackRate)
+  );
+  const naturalTail =
     note.instrument === "flute"
-      ? Math.min(0.16, Math.max(0.05, duration * 0.25))
-      : Math.min(0.38, Math.max(0.12, duration * 0.35));
+      ? Math.min(0.18, Math.max(0.06, duration * 0.28))
+      : Math.min(0.75, Math.max(0.35, duration * 0.55));
   const sustainEnd = exactTime + Math.max(0.015, duration);
-  const stopTime = sustainEnd + release;
+  const stopTime = Math.min(exactTime + availSec - 0.01, sustainEnd + naturalTail);
 
   const source = ctx.createBufferSource();
   source.buffer = sampleEntry.buffer;
-  source.playbackRate.setValueAtTime(
-    computePlaybackRate(note.pitch, sampleEntry.pitch),
-    exactTime
-  );
+  source.playbackRate.setValueAtTime(playbackRate, exactTime);
 
   const envGain = ctx.createGain();
-  const peak = 0.78 * velocity;
-  const attack = note.instrument === "flute" ? 0.022 : 0.005;
+  const peak = Math.min(2.2, 0.72 * velocity * (sampleEntry.gainBoost || 1));
+  const attack = note.instrument === "flute" ? 0.022 : 0.004;
   envGain.gain.setValueAtTime(0.0001, exactTime);
   envGain.gain.linearRampToValueAtTime(peak, exactTime + attack);
-  envGain.gain.setValueAtTime(peak, sustainEnd);
-  envGain.gain.exponentialRampToValueAtTime(0.0001, stopTime);
+  if (stopTime > sustainEnd + 0.01) {
+    envGain.gain.setValueAtTime(peak, sustainEnd);
+  }
+  envGain.gain.exponentialRampToValueAtTime(0.0001, Math.max(exactTime + attack + 0.02, stopTime));
 
   source.connect(envGain);
   envGain.connect(destination);
@@ -360,7 +440,7 @@ function scheduleSynthNote(ctx, note, exactTime, destination = masterGain, track
 /**
  * Schedule a note via loaded sample (if available) or instrument synth fallback.
  */
-function scheduleNote(ctx, note, exactTime, destination = masterGain, trackVoices = true) {
+function scheduleNote(ctx, note, exactTime, destination = noteInputGain || masterGain, trackVoices = true) {
   const entries = loadedSamples.get(note.instrument);
   const nearest = pickNearestSample(entries, note.pitch);
   if (nearest) {
@@ -391,13 +471,38 @@ export async function renderAudioOffline(queue, options = {}) {
   const offlineCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
   await preloadInstrumentSamples(offlineCtx);
 
+  const useReverb = options.reverb !== undefined ? Boolean(options.reverb) : studioReverbEnabled;
+
   const offlineMaster = offlineCtx.createGain();
-  offlineMaster.gain.value = 0.72;
-  offlineMaster.connect(offlineCtx.destination);
+  offlineMaster.gain.value = 0.85;
+
+  const offlineLimiter = offlineCtx.createDynamicsCompressor();
+  offlineLimiter.threshold.value = -6;
+  offlineLimiter.ratio.value = 6;
+  offlineMaster.connect(offlineLimiter);
+  offlineLimiter.connect(offlineCtx.destination);
+
+  const offlineInput = offlineCtx.createGain();
+  offlineInput.gain.value = 1.0;
+
+  const dryGain = offlineCtx.createGain();
+  dryGain.gain.value = 0.96;
+  offlineInput.connect(dryGain);
+  dryGain.connect(offlineMaster);
+
+  if (useReverb) {
+    const convolver = offlineCtx.createConvolver();
+    convolver.buffer = createStudioImpulse(offlineCtx);
+    const wetGain = offlineCtx.createGain();
+    wetGain.gain.value = 0.11;
+    offlineInput.connect(convolver);
+    convolver.connect(wetGain);
+    wetGain.connect(offlineMaster);
+  }
 
   if (queue && queue.notes.length > 0) {
     for (const note of queue.notes) {
-      scheduleNote(offlineCtx, note, leadIn + note.time, offlineMaster, false);
+      scheduleNote(offlineCtx, note, leadIn + note.time, offlineInput, false);
     }
   }
 

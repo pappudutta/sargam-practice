@@ -246,6 +246,7 @@ async function encodeWithWebCodecs({
 
   style.init(canvas, queue.notes, {
     ...styleSettings,
+    showSafeZone: false,
     width: preset.logicalWidth,
     height: preset.logicalHeight,
   });
@@ -294,7 +295,7 @@ async function encodeWithWebCodecs({
     codec: "vp8",
     width,
     height,
-    bitrate: 2_500_000,
+    bitrate: fps >= 60 ? 4_000_000 : 2_500_000,
     framerate: fps,
   });
 
@@ -362,9 +363,10 @@ async function encodeWithWebCodecs({
       videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
 
-      if (i % 4 === 0 || i === totalFrames - 1) {
+      const yieldEvery = fps >= 60 ? 6 : 4;
+      if (i % yieldEvery === 0 || i === totalFrames - 1) {
         const pct = 0.08 + 0.88 * ((i + 1) / totalFrames);
-        onProgress?.(pct, `Rendering frame ${i + 1} / ${totalFrames}`);
+        onProgress?.(pct, `Rendering frame ${i + 1} / ${totalFrames} (${fps} fps)`);
         await new Promise((r) => setTimeout(r, 0));
       }
     }
@@ -417,6 +419,7 @@ async function encodeWithMediaRecorder({
 
   style.init(canvas, queue.notes, {
     ...styleSettings,
+    showSafeZone: false,
     width: preset.logicalWidth,
     height: preset.logicalHeight,
   });
@@ -521,6 +524,7 @@ export async function renderVideoOffline({
     leadIn,
     tailSec,
     sampleRate: 48000,
+    reverb: styleSettings?.reverb !== false,
   });
 
   if (signal?.aborted) {
@@ -567,12 +571,13 @@ export async function renderVideoOffline({
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "") || "sargam";
 
-  onProgress?.(1, "Export ready!");
+  onProgress?.(1, "Video ready!");
   return {
     blob,
-    filename: `${safeSlug}-${aspect.replace(":", "x")}.webm`,
+    filename: `${safeSlug}-${aspect.replace(":", "x")}-${fps}fps.webm`,
     width,
     height,
+    fps,
     method: useWebCodecs ? "webcodecs-offline" : "mediarecorder-fallback",
   };
 }
